@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:bisproject
+    username: sa
+    password:
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+    properties:
+      hibernate:
+        "[default_schema]": public
+
+  flyway:
+    enabled: true
+    default-schema: public
+    schemas: public
+    validate-on-migrate: true
+    placeholders:
+      "[DB_DEFAULT_SCHEMA]": public

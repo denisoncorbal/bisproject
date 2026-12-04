@@ -1,0 +1,33 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: bisproject
+
+  datasource:
+    url: jdbc:postgresql://bisproject-db:5432/${DB_NAME}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://auth.denison.corbal.nom.br/realms/bisproject
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+    properties:
+      hibernate:
+        "[default_schema]": ${DB_DEFAULT_SCHEMA}
+
+  flyway:
+    enabled: true
+    default-schema: ${DB_DEFAULT_SCHEMA}
+    schemas: ${DB_SCHEMAS}
+    validate-on-migrate: true
+    placeholders:
+      "[DB_DEFAULT_SCHEMA]": ${DB_DEFAULT_SCHEMA}
