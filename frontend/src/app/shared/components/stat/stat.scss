@@ -1,0 +1,21 @@
+.container {
+  width: auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: start;
+  align-content: stretch;
+  justify-content: start;
+  gap: var(--mat-sys-measurement-space50);
+}
+.value {
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-headline-medium);
+  font-weight: var(--mat-sys-typography-weight-bold);
+}
+.caption {
+  color: var(--mat-sys-on-secondary);
+  font: var(--mat-sys-body-small);
+  font-weight: var(--mat-sys-typography-weight-regular);
+}
