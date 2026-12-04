@@ -1,0 +1,77 @@
+@use '@angular/material' as mat;
+@use './_theme-colors' as myTheme;
+
+:root {
+  --mat-sys-measurement-space0: 0px;
+  --mat-sys-measurement-space25: 2px;
+  --mat-sys-measurement-space50: 4px;
+  --mat-sys-measurement-space75: 6px;
+  --mat-sys-measurement-space100: 8px;
+  --mat-sys-measurement-space125: 10px;
+  --mat-sys-measurement-space150: 12px;
+  --mat-sys-measurement-space175: 14px;
+  --mat-sys-measurement-space200: 16px;
+  --mat-sys-measurement-space250: 20px;
+  --mat-sys-measurement-space300: 24px;
+  --mat-sys-measurement-space400: 32px;
+  --mat-sys-measurement-space450: 36px;
+  --mat-sys-measurement-space500: 40px;
+  --mat-sys-measurement-space600: 48px;
+  --mat-sys-measurement-space700: 56px;
+  --mat-sys-measurement-space800: 64px;
+  --mat-sys-measurement-space900: 72px;
+
+  --mat-sys-typography-weight-regular: 400;
+  --mat-sys-typography-weight-medium: 500;
+  --mat-sys-typography-weight-semi-bold: 600;
+  --mat-sys-typography-weight-bold: 700;
+
+  .divider-primary {
+    @include mat.divider-overrides(
+      (
+        color: var(--mat-sys-primary),
+      )
+    );
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+  @include mat.theme(
+    (
+      color: (
+        primary: myTheme.$primary-palette,
+        tertiary: myTheme.$tertiary-palette,
+      ),
+      typography: Montserrat,
+      density: 0,
+    )
+  );
+  @include mat.system-classes();
+  @include mat.strong-focus-indicators();
+  @media (prefers-color-scheme: light) {
+    @include myTheme.high-contrast-overrides(light);
+  }
+  @media (prefers-color-scheme: dark) {
+    @include myTheme.high-contrast-overrides(dark);
+  }
+}
+
+body {
+  background-color: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+
+  margin: 0;
+  width: 100dvw;
+  height: 100dvh;
+}
+p {
+  margin: 0;
+}
