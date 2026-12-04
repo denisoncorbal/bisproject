@@ -1,0 +1,107 @@
+services:
+  bisproject-db:
+    image: postgres:18.1
+    restart: unless-stopped
+    container_name: bisproject-db
+
+    environment:
+      POSTGRES_USER: ${DB_USER:?Defina DB_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${DB_NAME:?Defina DB_NAME}
+
+    secrets:
+      - postgres_password
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    networks:
+      - db_network
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+
+  bisproject-backend:
+    build:
+      context: ./backend
+    container_name: bisproject-backend
+
+    restart: unless-stopped
+
+    env_file:
+      - ./backend.env
+
+    depends_on:
+      bisproject-db:
+        condition: service_healthy
+
+    networks:
+      - db_network
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    # Ative somente depois de adaptar e testar a aplicação:
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  bisproject-frontend:
+    container_name: bisproject-frontend
+    build:
+      context: ./frontend
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:4200:4200"
+
+    networks:
+      - app_network
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    tmpfs:
+      - /tmp
+
+volumes:
+  postgres_data:
+
+networks:
+  app_network:
+    driver: bridge
+
+  db_network:
+    driver: bridge
+    internal: true
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
