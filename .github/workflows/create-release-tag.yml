@@ -8,7 +8,7 @@ on:
       - closed
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: release-tag
@@ -127,22 +127,39 @@ jobs:
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             EXISTING_SHA=$(git rev-list -n 1 "$TAG")
 
-            if [ "$EXISTING_SHA" = "$MERGE_SHA" ]; then
-              echo "Tag $TAG already points to this release."
-              exit 0
+            if [ "$EXISTING_SHA" != "$MERGE_SHA" ]; then
+              echo "ERROR: Tag $TAG already exists on another commit."
+              exit 1
             fi
 
-            echo "ERROR: Tag $TAG already exists on another commit."
-            exit 1
+            echo "Tag $TAG already exists on the expected commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email \
+              "41898282+github-actions[bot]@users.noreply.github.com"
+
+            git tag -a "$TAG" "$MERGE_SHA" \
+              -m "Release $TAG"
+
+            git push origin "refs/tags/$TAG"
+
+            echo "Created release tag: $TAG"
           fi
+      
+      - name: Create GitHub Release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+        run: |
+          TAG="v${VERSION}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Skipping."
+          else
+            gh release create "$TAG" \
+              --verify-tag \
+              --title "$TAG" \
+              --generate-notes
 
-          git tag -a "$TAG" "$MERGE_SHA" \
-            -m "Release $TAG"
-
-          git push origin "refs/tags/$TAG"
-
-          echo "Created release tag: $TAG"
+            echo "Published GitHub Release: $TAG"
+          fi
