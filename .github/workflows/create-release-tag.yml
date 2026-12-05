@@ -1,0 +1,148 @@
+name: Create Release Tag
+
+on:
+  pull_request:
+    branches:
+      - release
+    types:
+      - closed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  create-tag:
+    name: Create Application Release Tag
+
+    runs-on: ubuntu-latest
+
+    if: |
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.ref == 'develop' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout merged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Fetch tags
+        run: git fetch origin --tags
+
+      - name: Read application versions
+        id: version
+        run: |
+          FRONTEND_VERSION=$(node -p \
+            "require('./frontend/package.json').version")
+
+          BACKEND_VERSION=$(mvn -q -ntp \
+            -f backend/pom.xml \
+            help:evaluate \
+            -Dexpression=project.version \
+            -DforceStdout | tail -n 1 | tr -d '\r')
+
+          echo "Frontend: $FRONTEND_VERSION"
+          echo "Backend: $BACKEND_VERSION"
+
+          if [ "$FRONTEND_VERSION" != "$BACKEND_VERSION" ]; then
+            echo "ERROR: Application versions do not match!"
+            exit 1
+          fi
+
+          if ! [[ "$FRONTEND_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Invalid version."
+            exit 1
+          fi
+
+          echo "version=$FRONTEND_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Validate version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          LAST_TAG=$(git describe \
+            --tags \
+            --abbrev=0 \
+            --match 'v[0-9]*' \
+            HEAD 2>/dev/null || true)
+
+          node - "$VERSION" "$LAST_TAG" <<'NODE'
+          const version = process.argv[2];
+          const lastTag = process.argv[3];
+
+          function parse(v) {
+            return v.replace(/^v/, '').split('.').map(Number);
+          }
+
+          function compare(a, b) {
+            const x = parse(a);
+            const y = parse(b);
+
+            for (let i = 0; i < 3; i++) {
+              if (x[i] > y[i]) return 1;
+              if (x[i] < y[i]) return -1;
+            }
+
+            return 0;
+          }
+
+          if (!lastTag) {
+            if (version !== '0.1.0') {
+              throw new Error(
+                'First release must use version 0.1.0.'
+              );
+            }
+          } else if (compare(version, lastTag) <= 0) {
+            throw new Error(
+              `Version ${version} must be greater than ${lastTag}.`
+            );
+          }
+          NODE
+
+      - name: Create and push tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          TAG="v${VERSION}"
+
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            EXISTING_SHA=$(git rev-list -n 1 "$TAG")
+
+            if [ "$EXISTING_SHA" = "$MERGE_SHA" ]; then
+              echo "Tag $TAG already points to this release."
+              exit 0
+            fi
+
+            echo "ERROR: Tag $TAG already exists on another commit."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "$TAG" "$MERGE_SHA" \
+            -m "Release $TAG"
+
+          git push origin "refs/tags/$TAG"
+
+          echo "Created release tag: $TAG"
