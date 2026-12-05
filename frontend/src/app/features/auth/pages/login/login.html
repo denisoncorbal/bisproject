@@ -1,0 +1,17 @@
+<div class="page-container">
+  <app-brand-header class="brand-header" />
+  <app-brand-panel class="brand-panel" />
+  <div class="main-login">
+    <div class="form-container">
+      <app-form-header title="Log in" subtitle="Use your school credentials to access the portal" />
+      <app-authentication-info
+        fontIcon="shield_locked"
+        message="You will be directed to the school's secure authentication environment."
+      />
+      <a class="redirect-button" matButton="filled" href="{{ loginPath }}"
+        >Log in with school account <mat-icon iconPositionEnd fontIcon="arrow_forward"
+      /></a>
+      <app-help-footer />
+    </div>
+  </div>
+</div>
