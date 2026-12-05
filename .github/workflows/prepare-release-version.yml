@@ -106,8 +106,15 @@ jobs:
         run: |
           git add backend/pom.xml
           git add frontend/package.json
-          git add frontend/package-lock.json
-          git add frontend/npm-shrinkwrap.json
+
+          if [ -f frontend/package-lock.json ]; then
+            git add frontend/package-lock.json
+          fi
+
+          if [ -f frontend/npm-shrinkwrap.json ]; then
+            git add frontend/npm-shrinkwrap.json
+          fi
+
           git add CHANGELOG.md
 
           if git diff --cached --quiet; then
