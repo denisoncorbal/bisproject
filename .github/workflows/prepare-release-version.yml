@@ -1,0 +1,221 @@
+name: Prepare Release Version
+
+on:
+  pull_request:
+    branches:
+      - release
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: prepare-version-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  prepare-version:
+    name: Calculate and Prepare Version PR
+
+    runs-on: ubuntu-latest
+
+    if: |
+      github.event.pull_request.head.ref == 'develop' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install changelog dependencies
+        run: npm ci --prefix .github
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Fetch branches and tags
+        run: |
+          git fetch origin develop release
+          git fetch origin --tags
+
+      - name: Calculate application version
+        id: version
+        run: |
+          node .github/scripts/calculate-version.cjs
+
+      - name: Create version branch
+        id: prepare
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          BRANCH="automation/version-pr-${PR_NUMBER}-v${VERSION}"
+
+          git switch -c "$BRANCH" origin/develop
+
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Update backend version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mvn -B -ntp \
+            -f backend/pom.xml \
+            org.codehaus.mojo:versions-maven-plugin:2.18.0:set \
+            -DnewVersion="$VERSION" \
+            -DgenerateBackupPoms=false
+
+      - name: Update frontend version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node .github/scripts/update-versions.cjs "$VERSION"
+
+      - name: Generate changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          echo "Generating CHANGELOG for version $VERSION"
+
+          .github/node_modules/.bin/conventional-changelog \
+            --preset conventionalcommits \
+            --pkg frontend/package.json \
+            --tag-prefix v \
+            --infile CHANGELOG.md \
+            --same-file \
+            --release-count 0
+
+      - name: Check changes
+        id: changes
+        run: |
+          git add backend/pom.xml
+          git add frontend/package.json
+
+          if [ -f frontend/package-lock.json ]; then
+            git add frontend/package-lock.json
+          fi
+
+          if [ -f frontend/npm-shrinkwrap.json ]; then
+            git add frontend/npm-shrinkwrap.json
+          fi
+
+          git add CHANGELOG.md
+
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit version changes
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit \
+            -m "chore(release): v${VERSION}"
+
+      - name: Push version branch
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ steps.prepare.outputs.branch }}
+        run: |
+          git push --force origin "$BRANCH"
+
+      - name: Check existing version PR
+        if: steps.changes.outputs.changed == 'true'
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+          BRANCH: ${{ steps.prepare.outputs.branch }}
+        run: |
+          PR_NUMBER=$(gh pr list \
+            --state open \
+            --base develop \
+            --head "$BRANCH" \
+            --json number \
+            --jq '.[0].number // empty')
+
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Create version Pull Request
+        if: |
+          steps.changes.outputs.changed == 'true' &&
+          steps.existing.outputs.number == ''
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ steps.prepare.outputs.branch }}
+          ORIGINAL_PR: ${{ github.event.pull_request.number }}
+        run: |
+          cat > /tmp/pr-body.md <<EOF
+          ## Automated application version update
+
+          This PR was generated automatically.
+
+          **Application version:** \`${VERSION}\`
+
+          ### Updated files
+
+          - `backend/pom.xml`
+          - `frontend/package.json`
+          - `frontend/package-lock.json` (if present)
+          - `CHANGELOG.md`
+
+          ### Versioning
+
+          The application version follows Semantic Versioning
+          and Conventional Commits.
+
+          ### Changelog
+
+          The CHANGELOG.md file was automatically generated
+          from the Git commit history.
+
+          It includes:
+
+          - New features
+          - Bug fixes
+          - Breaking changes
+          - Performance improvements
+
+          ### Related Pull Request
+
+          This version was calculated from:
+
+          #${ORIGINAL_PR}
+
+          ### Important
+
+          Merge this PR into \`develop\` before merging
+          the original Pull Request into \`release\`.
+
+          The release tag will be created automatically
+          after the original PR is merged into \`release\`.
+          EOF
+
+          gh pr create \
+            --base develop \
+            --head "$BRANCH" \
+            --title "chore(release): version ${VERSION}" \
+            --body-file /tmp/pr-body.md
